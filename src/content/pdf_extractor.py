@@ -33,8 +33,9 @@ from content.pdf_utils import has_figure_tag_with_missing_attributes, tokens_inf
 
 
 model = 'gemini-2.5-pro'
-# Temporary mode: if a required chunk is missing locally, do not call Gemini.
-MISSING_LOCAL_CHUNK_IS_UNPROCESSABLE = True
+# If enabled, missing/invalid local chunks mark the doc unprocessable instead of
+# falling back to Gemini. Keep disabled for normal extraction flow.
+MISSING_LOCAL_CHUNK_IS_UNPROCESSABLE = False
 
 
 class ExtractionResult(BaseModel):
