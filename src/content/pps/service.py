@@ -20,6 +20,7 @@ from dirs import Dirs
 from models import Document
 from .text import (
     mask_math_segments,
+    normalize_mixed_script_lookalikes,
     restore_math_segments,
     truncate_underscore_runs,
 )
@@ -39,6 +40,9 @@ TATAR_LETTERS = set("әөүҗңһӘӨҮҖҢҺäöüñğşçıÄÖÜÑĞŞÇI")
 FASTTEXT_LABEL_TATAR = "__label__tat"
 FASTTEXT_MODEL_ENV = "FASTTEXT_LID_PATH"
 _FASTTEXT_MODEL = None
+MIXED_SCRIPT_DEBUG_LINE_LIMIT = 5
+MIXED_SCRIPT_DEBUG_CHAR_LIMIT = 10
+MIXED_SCRIPT_DEBUG_CONTEXT = 24
 
 @dataclass
 class PpsStats:
@@ -68,7 +72,7 @@ class PpsStats:
         self.errors.append({"md5": md5, "stage": stage, "error": error})
 
 
-def run(force_download: bool = False, report_path: Optional[str] = None) -> None:
+def run(force_download: bool, report_path: Optional[str]) -> None:
     """Run postpostprocessing for all documents with extracted content."""
     config = read_config()
     s3client = create_session(config)
@@ -137,10 +141,10 @@ def _process_doc(doc, config, s3client, content_bucket, force_download: bool, st
         stats.add_error(md5, "read", str(e))
         return
 
-    # report_issues = _check_missing_footnotes(content)
-    report_issues = {}
-    duplicate_issues = _check_repeated_paragraph_blocks(content)
-    report_issues.update(duplicate_issues)
+    report_issues = _check_missing_footnotes(content)
+    # report_issues = {}
+    # duplicate_issues = _check_repeated_paragraph_blocks(content)
+    # report_issues.update(duplicate_issues)
     for name, count in report_issues.items():
         stats.add_issue(name, count)
         stats.add_issue(f"{name}_docs", 1)
@@ -188,25 +192,107 @@ def _process_doc(doc, config, s3client, content_bucket, force_download: bool, st
         stats.add_issue_doc(name, md5)
 
 
+def _log_mixed_script_debug(doc, replaced: int, before: str, after: str) -> None:
+    """Print compact mixed-script replacement examples for manual review."""
+    print(
+        f"[yellow]Mixed-script match detected[/yellow] md5={doc.md5} "
+        f"replacements={replaced} ya_path={getattr(doc, 'ya_path', None)}"
+    )
+    char_changes = _collect_char_replacements(
+        before,
+        after,
+        limit=MIXED_SCRIPT_DEBUG_CHAR_LIMIT,
+        context=MIXED_SCRIPT_DEBUG_CONTEXT,
+    )
+    if char_changes:
+        print("[yellow]First replacements:[/yellow]")
+        for line_no, col_no, old_ch, new_ch, old_ctx, new_ctx in char_changes:
+            print(
+                f"  line {line_no}, col {col_no}: {old_ch!r} -> {new_ch!r}\n"
+                f"    before: {old_ctx}\n"
+                f"    after:  {new_ctx}"
+            )
+        return
+
+    changes = _collect_line_changes(before, after, limit=MIXED_SCRIPT_DEBUG_LINE_LIMIT)
+    if not changes:
+        print("[yellow]No diff preview available.[/yellow]")
+        return
+    print("[yellow]Changed lines:[/yellow]")
+    for idx, old_line, new_line in changes:
+        print(f"  line {idx} before: {old_line}")
+        print(f"  line {idx} after:  {new_line}")
+
+
+def _collect_line_changes(before: str, after: str, limit: int) -> List[Tuple[int, str, str]]:
+    """Return the first changed lines between two texts."""
+    changes: List[Tuple[int, str, str]] = []
+    before_lines = before.splitlines()
+    after_lines = after.splitlines()
+    max_len = max(len(before_lines), len(after_lines))
+    for idx in range(max_len):
+        old_line = before_lines[idx] if idx < len(before_lines) else ""
+        new_line = after_lines[idx] if idx < len(after_lines) else ""
+        if old_line != new_line:
+            changes.append((idx + 1, old_line, new_line))
+            if len(changes) >= limit:
+                break
+    return changes
+
+
+def _collect_char_replacements(
+    before: str, after: str, limit: int, context: int
+) -> List[Tuple[int, int, str, str, str, str]]:
+    """Return the first changed characters with compact surrounding context."""
+    changes: List[Tuple[int, int, str, str, str, str]] = []
+    before_lines = before.splitlines()
+    after_lines = after.splitlines()
+    max_len = max(len(before_lines), len(after_lines))
+
+    for line_idx in range(max_len):
+        old_line = before_lines[line_idx] if line_idx < len(before_lines) else ""
+        new_line = after_lines[line_idx] if line_idx < len(after_lines) else ""
+        if old_line == new_line:
+            continue
+
+        width = max(len(old_line), len(new_line))
+        for col_idx in range(width):
+            old_ch = old_line[col_idx] if col_idx < len(old_line) else ""
+            new_ch = new_line[col_idx] if col_idx < len(new_line) else ""
+            if old_ch == new_ch:
+                continue
+            start = max(0, col_idx - context)
+            end = col_idx + context + 1
+            old_ctx = old_line[start:end]
+            new_ctx = new_line[start:end]
+            changes.append(
+                (line_idx + 1, col_idx + 1, old_ch, new_ch, old_ctx, new_ctx)
+            )
+            if len(changes) >= limit:
+                return changes
+
+    return changes
+
+
 def _apply_rules(text: str) -> Tuple[str, Dict[str, int]]:
     issues: Dict[str, int] = {}
 
-    # complete
+    # # complete
     # text, removed = _remove_duplicate_toc_markers(text)
     # if removed:
     #     issues["duplicate_toc_markers_removed"] = removed
 
-    # complete
+    # # complete
     # text, truncated = truncate_underscore_runs(text)
     # if truncated:
     #     issues["underscore_runs_truncated"] = truncated
 
-    # complete 
+    # # complete 
     # text, removed = _remove_replacement_chars(text)
     # if removed:
     #     issues["replacement_chars_removed"] = removed
 
-    # deduplicate before running
+    # # complete
     # text, demoted = _normalize_multiple_titles(text)
     # if demoted:
     #     issues["multiple_titles_normalized"] = demoted
