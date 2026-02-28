@@ -79,6 +79,7 @@ import pymupdf
 import typer
 from rich.console import Console
 from rich.table import Table
+from yadisk.exceptions import PathNotFoundError
 from .constants import TATAR_BCP_47_CODES, NOT_DOCUMENT_TYPES
 from .plan import flush, get_wiping_plan
 from .repository import (
@@ -172,7 +173,7 @@ def _define_docs_for_wiping(yaclient, config):
         docs_for_wiping.update(nontextual_docs)
         flush(docs_for_wiping)
     
-    # _dedup_by_isbn(docs_for_wiping, yaclient, config)
+    _dedup_by_isbn(docs_for_wiping, yaclient, config)
     
     return docs_for_wiping
     
@@ -220,15 +221,28 @@ def _dedup_by_isbn(plan, yaclient, config):
         return
     
     print(f"Downloading books with {len(duplicated_docs_md5s)} duplicate ISBNs")
-    md5_to_local_path = {
-        doc_md5: download_file_locally(yaclient, md5s_to_docs[doc_md5], config)
-        for doc_md5
-        in duplicated_docs_md5s
-    }
+    md5_to_local_path, unavailable_md5s = _download_duplicate_docs(
+        duplicated_docs_md5s,
+        md5s_to_docs,
+        yaclient,
+        config,
+    )
     del duplicated_docs_md5s
         
     console = Console()
     for isbn, md5s in duplicated_isbn_to_md5s.items():
+        if skipped_md5s := sorted(md5s & unavailable_md5s):
+            print(
+                f"[yellow]Skipping unavailable duplicate ISBN candidates for '{isbn}': "
+                f"{', '.join(skipped_md5s)}[/yellow]"
+            )
+        docs_same_isbn = {md5s_to_docs[md5] for md5 in md5s if md5 in md5_to_local_path}
+        if len(docs_same_isbn) < 2:
+            print(
+                f"[yellow]Skipping ISBN '{isbn}': only {len(docs_same_isbn)} downloadable "
+                "docs remain after filtering missing public resources[/yellow]"
+            )
+            continue
         
         def _define_docs_to_move(_docs):
             _full_docs = set([d for d in _docs if d.full == True])
@@ -282,7 +296,6 @@ def _dedup_by_isbn(plan, yaclient, config):
                     print(f"Invalid choice '{res}', skipping ISBN {isbn}")
                     return None, False
 
-        docs_same_isbn = {md5s_to_docs[md5] for md5 in md5s}
         docs_for_wiping, keep_many = _define_docs_to_move(docs_same_isbn)
         if docs_for_wiping is None:
             continue
@@ -297,10 +310,39 @@ def _dedup_by_isbn(plan, yaclient, config):
             flush(plan)
 
 
+def _download_duplicate_docs(duplicated_docs_md5s, md5s_to_docs, yaclient, config):
+    """Download duplicate candidates and skip records whose public resource no longer exists."""
+    md5_to_local_path = {}
+    unavailable_md5s = set()
+    for doc_md5 in duplicated_docs_md5s:
+        doc = md5s_to_docs[doc_md5]
+        try:
+            md5_to_local_path[doc_md5] = download_file_locally(yaclient, doc, config)
+        except PathNotFoundError as exc:
+            unavailable_md5s.add(doc_md5)
+            print(
+                f"[yellow]Skipping duplicate ISBN candidate {doc_md5}: "
+                f"public resource not found for {doc.ya_path} ({exc})[/yellow]"
+            )
+    return md5_to_local_path, unavailable_md5s
+
+
 def _is_isbn_group_marked_keep_many(isbn_key: str, md5s: set[str], keep_many_map: dict[str, set[str]]) -> bool:
     """Return True when current ISBN group is already covered by a stored keep-many decision."""
     allowed_md5s = keep_many_map.get(isbn_key)
     return bool(allowed_md5s) and md5s.issubset(allowed_md5s)
+
+
+def _is_limited_doc_path(path: str) -> bool:
+    """Return True when the Yandex path points to a known limited milli_kitaphana folder."""
+    normalized_path = path.casefold()
+    return (
+        "/limited/" in normalized_path
+        and (
+            "/milli_kitaphana/" in normalized_path
+            or "/милли.китапханә/" in normalized_path
+        )
+    )
 
 
 def _process_file(ya_client, file, all_md5s, skipped_by_mime_type_files, upstream_meta, config, lang_tag, entry_point):
@@ -333,13 +375,7 @@ def _process_file(ya_client, file, all_md5s, skipped_by_mime_type_files, upstrea
             ya_client.remove(file.path, md5=file.md5)
             return
         # if md5 is the same but path or ya_public_url is different, proceed to updating
-        if (all_md5s[file.md5]['ya_path'] == ya_path 
-            # and 
-            # (
-            #     (sharing_restricted and all_md5s[file.md5]['ya_public_url'] == encrypt(ya_public_url, config))
-            #     or
-            #     (not sharing_restricted and all_md5s[file.md5]['ya_public_url'] == ya_public_url))
-            ):
+        if (all_md5s[file.md5]['ya_path'] == ya_path):
             return
         
     print(f"[green]Adding file to gsheets '{file.path}' with md5 '{file.md5}'[/green]")
@@ -354,7 +390,7 @@ def _process_file(ya_client, file, all_md5s, skipped_by_mime_type_files, upstrea
     doc.sharing_restricted=sharing_restricted
     doc.ya_resource_id=file.resource_id
     doc.upstream_meta_url=upstream_meta
-    doc.full=False if "милли.китапханә/limited" in file.path else True
+    doc.full = not _is_limited_doc_path(file.path)
     # update gsheet
     all_md5s[file.md5] = {"resource_id": doc.ya_resource_id, "upstream_meta_url": doc.upstream_meta_url} 
     return doc

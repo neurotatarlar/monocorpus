@@ -27,10 +27,10 @@ Functions:
     _flush(): Persists updated wiping plan
 
 Directory Structure:
-    limited_dir: "/НейроТатарлар/kitaplar/monocorpus/милли.китапханә/limited"
+    limited_dir: "/neurotatarlar/kitaplar/monocorpus/milli_kitaphana/limited"
         Contains documents with limited/incomplete content
 
-    downloaded_fully_dir: "/НейроТатарлар/kitaplar/monocorpus/_1st_priority_for_OCR/milli_kitaphana_(un)limited"
+    downloaded_fully_dir: "/neurotatarlar/kitaplar/monocorpus/milli_kitaphana/full"
         Contains complete versions of previously limited documents
 
 Process Flow:
@@ -59,15 +59,24 @@ from dirs import Dirs
 import os
 
 
-limited_dir = "/НейроТатарлар/kitaplar/monocorpus/милли.китапханә/limited"
-# downloaded_fully_dir = "/НейроТатарлар/kitaplar/monocorpus/_1st_priority_for_OCR/milli_kitaphana_(un)limited" 
-downloaded_fully_dir = "/НейроТатарлар/kitaplar/monocorpus/милли.китапханә/full" 
+LIMITED_DIR_CANDIDATES = (
+    "/neurotatarlar/kitaplar/monocorpus/milli_kitaphana/limited",
+    "/НейроТатарлар/kitaplar/monocorpus/милли.китапханә/limited",
+)
+DOWNLOADED_FULLY_DIR_CANDIDATES = (
+    "/neurotatarlar/kitaplar/monocorpus/milli_kitaphana/full",
+    "/НейроТатарлар/kitaplar/monocorpus/милли.китапханә/full",
+    "/neurotatarlar/kitaplar/monocorpus/_1st_priority_for_OCR/milli_kitaphana_(un)limited",
+    "/НейроТатарлар/kitaplar/monocorpus/_1st_priority_for_OCR/milli_kitaphana_(un)limited",
+)
 
 
 def match_limited():
     """Match limited/full docs and migrate upstream metadata accordingly."""
     config = read_config()
     with YaDisk(config['yandex']['disk']['oauth_token'], proxy=config['proxy']) as ya_client: 
+        limited_dir = _pick_existing_dir(ya_client, LIMITED_DIR_CANDIDATES)
+        downloaded_fully_dir = _pick_existing_dir(ya_client, DOWNLOADED_FULLY_DIR_CANDIDATES)
         limited_docs = {unicodedata.normalize("NFC", d.name.strip()): d for d in walk_yadisk(ya_client, limited_dir, fields= ['name', 'md5'])}
         print(f"Got {len(limited_docs)} docs in dir with limited(non-complete) docs")
         
@@ -114,9 +123,17 @@ def _lookup_upstream_metadata(s3client, bucket):
     pages = paginator.paginate(Bucket=bucket)
     return {
          obj['Key'].removesuffix('.zip'): f"{s3client._endpoint.host}/{bucket}/{obj['Key']}"
-         for page in pages
+        for page in pages
          for obj in page['Contents']
     }
+
+
+def _pick_existing_dir(ya_client, candidates):
+    """Return the first existing Yandex Disk directory from the candidate list."""
+    for path in candidates:
+        if ya_client.exists(path):
+            return path
+    raise FileNotFoundError(f"None of the candidate Yandex Disk paths exist: {candidates}")
     
     
 def _get_wiping_plan():
