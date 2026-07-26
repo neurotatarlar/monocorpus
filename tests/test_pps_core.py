@@ -92,6 +92,16 @@ class PpsCoreTests(unittest.TestCase):
         self.assertTrue(matches[0]["contains_structural_markers"])
         self.assertEqual(64, len(matches[0]["block_hash"]))
 
+    def test_repeated_paragraph_check_counts_matches_beyond_detail_limit(self) -> None:
+        paragraphs = [f"{i:02d}-" + chr(65 + i) * 60 for i in range(25)]
+        text = "\n\n".join([*paragraphs, "separator", *paragraphs])
+
+        matches = _find_repeated_paragraph_blocks(text)
+        issues = _check_repeated_paragraph_blocks(text)
+
+        self.assertEqual(20, len(matches))
+        self.assertEqual({"repeated_paragraph_blocks": 23}, issues)
+
     def test_validate_inline_footnote_repair_accepts_exact_safe_shape(self) -> None:
         text = (
             "төрки телләр-\\[^58\\]: Чыганак, 70 б.\n\n"

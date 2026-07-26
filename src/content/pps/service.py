@@ -212,11 +212,19 @@ def _process_doc(
 
     report_issues = _check_missing_footnotes(content)
     if check_repeated_paragraphs:
-        repeated_matches = _find_repeated_paragraph_blocks(content)
-        if repeated_matches:
-            report_issues["repeated_paragraph_blocks"] = len(repeated_matches)
+        repeated_scan = _scan_repeated_paragraph_blocks(content)
+        if repeated_scan["match_count"]:
+            report_issues["repeated_paragraph_blocks"] = repeated_scan[
+                "match_count"
+            ]
             stats.repeated_blocks.append(
-                {"md5": md5, "matches": repeated_matches}
+                {
+                    "md5": md5,
+                    "match_count": repeated_scan["match_count"],
+                    "details_truncated": repeated_scan["details_truncated"],
+                    "match_summary": repeated_scan["summary"],
+                    "matches": repeated_scan["matches"],
+                }
             )
     for name, count in report_issues.items():
         stats.add_issue(name, count)
@@ -904,13 +912,13 @@ def _check_missing_footnotes(text: str) -> Dict[str, int]:
 def _check_repeated_paragraph_blocks(
     text: str, min_paragraphs: int = 3, min_chars: int = 100
 ) -> Dict[str, int]:
-    matches = _find_repeated_paragraph_blocks(
+    scan = _scan_repeated_paragraph_blocks(
         text,
         min_paragraphs=min_paragraphs,
         min_chars=min_chars,
     )
-    if matches:
-        return {"repeated_paragraph_blocks": len(matches)}
+    if scan["match_count"]:
+        return {"repeated_paragraph_blocks": scan["match_count"]}
     return {}
 
 
@@ -921,15 +929,37 @@ def _find_repeated_paragraph_blocks(
     detail_limit: int = REPEATED_BLOCK_DETAIL_LIMIT,
 ) -> List[Dict[str, Any]]:
     """Return evidence for repeated exact paragraph sequences."""
+    return _scan_repeated_paragraph_blocks(
+        text,
+        min_paragraphs=min_paragraphs,
+        min_chars=min_chars,
+        detail_limit=detail_limit,
+    )["matches"]
+
+
+def _scan_repeated_paragraph_blocks(
+    text: str,
+    min_paragraphs: int = 3,
+    min_chars: int = 100,
+    detail_limit: int = REPEATED_BLOCK_DETAIL_LIMIT,
+) -> Dict[str, Any]:
+    """Count every repeated sequence while retaining bounded evidence."""
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
     if len(paragraphs) < min_paragraphs * 2:
-        return []
+        return {
+            "match_count": 0,
+            "details_truncated": False,
+            "summary": _empty_repeated_match_summary(),
+            "matches": [],
+        }
 
     normalized = [re.sub(r"\s+", " ", p) for p in paragraphs]
     lengths = [len(p) for p in normalized]
     seen: Dict[Tuple[str, ...], int] = {}
     occurrences: Counter = Counter()
-    matches = []
+    matches: List[Dict[str, Any]] = []
+    match_count = 0
+    summary = _empty_repeated_match_summary()
 
     for i in range(len(normalized) - min_paragraphs + 1):
         total_len = sum(lengths[i : i + min_paragraphs])
@@ -941,36 +971,62 @@ def _find_repeated_paragraph_blocks(
             first_index = seen[seq]
             if i - first_index < min_paragraphs:
                 continue
+            match_count += 1
             block_text = "\n\n".join(seq)
             gap = i - (first_index + min_paragraphs)
+            adjacent = gap == 0
+            contains_structural_markers = any(
+                _has_structural_marker(paragraph) for paragraph in seq
+            )
+            block_chars = len(block_text)
+            summary["adjacent_matches"] += int(adjacent)
+            summary["structural_matches"] += int(contains_structural_markers)
+            if block_chars < 200:
+                summary["chars_100_199"] += 1
+            elif block_chars < 500:
+                summary["chars_200_499"] += 1
+            else:
+                summary["chars_500_plus"] += 1
+            if len(matches) >= detail_limit:
+                continue
             matches.append(
                 {
                     "first_paragraph": first_index + 1,
                     "repeated_paragraph": i + 1,
                     "paragraph_count": min_paragraphs,
                     "paragraph_gap": gap,
-                    "adjacent": gap == 0,
+                    "adjacent": adjacent,
                     "occurrence": occurrences[seq],
-                    "block_chars": len(block_text),
+                    "block_chars": block_chars,
                     "block_hash": hashlib.sha256(
                         block_text.encode("utf-8")
                     ).hexdigest(),
-                    "contains_structural_markers": any(
-                        _has_structural_marker(paragraph)
-                        for paragraph in seq
-                    ),
+                    "contains_structural_markers": contains_structural_markers,
                     "preview": [
                         paragraph[:REPEATED_BLOCK_PREVIEW_LIMIT]
                         for paragraph in seq
                     ],
                 }
             )
-            if len(matches) >= detail_limit:
-                break
         else:
             seen[seq] = i
 
-    return matches
+    return {
+        "match_count": match_count,
+        "details_truncated": match_count > len(matches),
+        "summary": summary,
+        "matches": matches,
+    }
+
+
+def _empty_repeated_match_summary() -> Dict[str, int]:
+    return {
+        "adjacent_matches": 0,
+        "structural_matches": 0,
+        "chars_100_199": 0,
+        "chars_200_499": 0,
+        "chars_500_plus": 0,
+    }
 
 
 def _has_structural_marker(paragraph: str) -> bool:
@@ -1108,19 +1164,70 @@ def _summarize_repeated_blocks(
     ]
     return {
         "documents": len(repeated_docs),
-        "matches": len(matches),
-        "adjacent_matches": sum(1 for match in matches if match["adjacent"]),
+        "matches": sum(
+            document.get("match_count", len(document.get("matches", [])))
+            for document in repeated_docs
+        ),
+        "detailed_matches": len(matches),
+        "documents_with_truncated_details": sum(
+            bool(document.get("details_truncated"))
+            for document in repeated_docs
+        ),
+        "detail_limit_per_document": REPEATED_BLOCK_DETAIL_LIMIT,
+        "adjacent_matches": sum(
+            document.get("match_summary", {}).get(
+                "adjacent_matches",
+                sum(
+                    1
+                    for match in document.get("matches", [])
+                    if match["adjacent"]
+                ),
+            )
+            for document in repeated_docs
+        ),
         "structural_matches": sum(
-            1 for match in matches if match["contains_structural_markers"]
+            document.get("match_summary", {}).get(
+                "structural_matches",
+                sum(
+                    1
+                    for match in document.get("matches", [])
+                    if match["contains_structural_markers"]
+                ),
+            )
+            for document in repeated_docs
         ),
         "chars_100_199": sum(
-            1 for match in matches if 100 <= match["block_chars"] < 200
+            document.get("match_summary", {}).get(
+                "chars_100_199",
+                sum(
+                    1
+                    for match in document.get("matches", [])
+                    if 100 <= match["block_chars"] < 200
+                ),
+            )
+            for document in repeated_docs
         ),
         "chars_200_499": sum(
-            1 for match in matches if 200 <= match["block_chars"] < 500
+            document.get("match_summary", {}).get(
+                "chars_200_499",
+                sum(
+                    1
+                    for match in document.get("matches", [])
+                    if 200 <= match["block_chars"] < 500
+                ),
+            )
+            for document in repeated_docs
         ),
         "chars_500_plus": sum(
-            1 for match in matches if match["block_chars"] >= 500
+            document.get("match_summary", {}).get(
+                "chars_500_plus",
+                sum(
+                    1
+                    for match in document.get("matches", [])
+                    if match["block_chars"] >= 500
+                ),
+            )
+            for document in repeated_docs
         ),
     }
 
