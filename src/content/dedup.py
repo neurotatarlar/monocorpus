@@ -119,10 +119,10 @@ class UnionFind:
 
 
 def run(
-    threshold: float = 0.98,
-    force_download: bool = False,
-    max_group_size: int = 80,
-    report_path: Optional[str] = None,
+    threshold: float,
+    force_download: bool,
+    max_group_size: int,
+    report_path: Optional[str],
 ) -> None:
     """Detect near-full duplicate documents and write a JSON report."""
     if threshold <= 0 or threshold > 1:

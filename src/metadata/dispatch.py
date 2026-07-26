@@ -44,8 +44,10 @@ from .unprocessables import add_unprocessable, load_unprocessables
 from .url_utils import normalize_url_list
 import random
 
-model = 'gemini-3-flash-preview'
+model = "gemini-3.5-flash"
+# model = 'gemini-3-flash-preview'
 # model = "gemini-2.5-flash"
+
 UNKNOWN_VALUES = {"", "unknown", "неизвестно", "none", "null", "n/a"}
 WHITESPACE_RE = re.compile(r"\s+")
 HIGH_DEMAND_SLEEP_SECONDS = 60
@@ -107,7 +109,7 @@ def _process_by_predicate(docs_batch_size=5000, keys_batch_size=1):
                 return
                             
             threads = []
-            with YaDisk(config['yandex']['disk']['oauth_token'], proxy=config['proxy']) as ya_client:
+            with YaDisk(config['yandex']['disk']['oauth_token']) as ya_client:
                 for num in range(min(len(keys_slice), len(docs))):
                     key = keys_slice[num]
                     t = threading.Thread(target=MetadataExtractionWorker(key, tasks_queue, config, ya_client, exceeded_keys_lock, exceeded_keys_set))
@@ -159,6 +161,7 @@ class MetadataExtractionWorker:
         """Process documents from queue until receiving None"""
         gemini_client = create_client(self.key)
         prev_req_time = None
+        metadata = None
         while True:
             try:
                 local_doc_path = None

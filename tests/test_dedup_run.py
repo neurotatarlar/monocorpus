@@ -49,11 +49,11 @@ class _FakeSessionCtx:
 class DedupRunTests(unittest.TestCase):
     def test_run_rejects_invalid_threshold(self) -> None:
         with self.assertRaises(ValueError):
-            dedup.run(threshold=0)
+            dedup.run(threshold=0, force_download=False, max_group_size=80, report_path=None)
 
     def test_run_rejects_invalid_group_size(self) -> None:
         with self.assertRaises(ValueError):
-            dedup.run(max_group_size=1)
+            dedup.run(threshold=0.98, force_download=False, max_group_size=1, report_path=None)
 
     def test_run_handles_empty_document_set(self) -> None:
         docs = []
@@ -64,7 +64,12 @@ class DedupRunTests(unittest.TestCase):
                 patch.object(dedup, "create_session", return_value=Mock()),
                 patch.object(dedup, "get_session", return_value=_FakeSessionCtx(docs)),
             ):
-                dedup.run(report_path=report_path, threshold=0.98)
+                dedup.run(
+                    report_path=report_path,
+                    threshold=0.98,
+                    force_download=False,
+                    max_group_size=80,
+                )
 
             with open(report_path, "r", encoding="utf-8") as f:
                 report = json.load(f)
@@ -133,7 +138,12 @@ class DedupRunTests(unittest.TestCase):
                 patch.object(dedup, "get_session", return_value=_FakeSessionCtx(docs)),
                 patch.object(dedup, "_ensure_local_zip", side_effect=_ensure_local),
             ):
-                dedup.run(report_path=report_path, threshold=0.98)
+                dedup.run(
+                    report_path=report_path,
+                    threshold=0.98,
+                    force_download=False,
+                    max_group_size=80,
+                )
 
             with open(report_path, "r", encoding="utf-8") as f:
                 report = json.load(f)
@@ -196,7 +206,12 @@ class DedupRunTests(unittest.TestCase):
                 patch.object(dedup, "get_session", return_value=_FakeSessionCtx(docs)),
                 patch.object(dedup, "_ensure_local_zip", side_effect=_ensure_local),
             ):
-                dedup.run(report_path=report_path, threshold=0.98)
+                dedup.run(
+                    report_path=report_path,
+                    threshold=0.98,
+                    force_download=False,
+                    max_group_size=80,
+                )
 
             with open(report_path, "r", encoding="utf-8") as f:
                 report = json.load(f)
@@ -250,7 +265,12 @@ class DedupRunTests(unittest.TestCase):
                 patch.object(dedup, "get_session", return_value=_FakeSessionCtx(docs)),
                 patch.object(dedup, "_ensure_local_zip", side_effect=_ensure_local),
             ):
-                dedup.run(report_path=report_path, threshold=0.98)
+                dedup.run(
+                    report_path=report_path,
+                    threshold=0.98,
+                    force_download=False,
+                    max_group_size=80,
+                )
 
             with open(report_path, "r", encoding="utf-8") as f:
                 report = json.load(f)
@@ -294,7 +314,12 @@ class DedupRunTests(unittest.TestCase):
                 patch.object(dedup, "get_session", return_value=_FakeSessionCtx(docs)),
                 patch.object(dedup, "_ensure_local_zip", side_effect=_ensure_local),
             ):
-                dedup.run(report_path=report_path, threshold=0.98, max_group_size=2)
+                dedup.run(
+                    report_path=report_path,
+                    threshold=0.98,
+                    force_download=False,
+                    max_group_size=2,
+                )
 
             with open(report_path, "r", encoding="utf-8") as f:
                 report = json.load(f)

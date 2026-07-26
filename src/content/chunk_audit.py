@@ -188,14 +188,14 @@ def _write_report(report_path: str | None, report: dict[str, Any]) -> str:
 
 def run(
     *,
-    md5: str | None = None,
-    md5s: list[str] | None = None,
-    path: str | None = None,
-    reset_content_url: bool = False,
-    report_path: str | None = None,
-    size_anomaly_large_ratio: float = SIZE_ANOMALY_LARGE_RATIO,
-    size_anomaly_small_ratio: float = SIZE_ANOMALY_SMALL_RATIO,
-    size_anomaly_min_valid_chunks: int = SIZE_ANOMALY_MIN_VALID_CHUNKS,
+    md5: str | None,
+    md5s: list[str] | None,
+    path: str | None,
+    reset_content_url: bool,
+    report_path: str | None,
+    size_anomaly_large_ratio: float,
+    size_anomaly_small_ratio: float,
+    size_anomaly_min_valid_chunks: int,
 ) -> str:
     """Audit processed PDF docs for incomplete/invalid local chunk sets and optionally reset content_url."""
     config = read_config()

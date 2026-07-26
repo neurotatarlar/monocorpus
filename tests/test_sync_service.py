@@ -12,7 +12,11 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.argv[0] = os.path.join(REPO_ROOT, "src", "main.py")
 sys.path.insert(0, os.path.join(REPO_ROOT, "src"))
 
-from sync.service import _download_duplicate_docs, _is_isbn_group_marked_keep_many  # noqa: E402
+from sync.service import (  # noqa: E402
+    _download_duplicate_docs,
+    _is_isbn_group_marked_keep_many,
+    _parse_keep_choice,
+)
 
 
 class SyncServiceTests(unittest.TestCase):
@@ -70,3 +74,19 @@ class SyncServiceTests(unittest.TestCase):
 
         self.assertEqual(md5_to_local_path, {"ok": "/tmp/ok.pdf"})
         self.assertEqual(unavailable_md5s, {"missing"})
+
+    def test_parse_keep_choice_accepts_single_and_multiple_indexes(self) -> None:
+        valid = {1, 2, 3, 4}
+
+        self.assertEqual({2}, _parse_keep_choice("2", valid))
+        self.assertEqual({1, 3}, _parse_keep_choice("1 3", valid))
+        self.assertEqual({1, 3}, _parse_keep_choice("1,3", valid))
+        self.assertEqual({1, 3, 4}, _parse_keep_choice("1, 3 4", valid))
+
+    def test_parse_keep_choice_rejects_invalid_input(self) -> None:
+        valid = {1, 2, 3, 4}
+
+        self.assertEqual(set(), _parse_keep_choice("", valid))
+        self.assertEqual(set(), _parse_keep_choice("all", valid))
+        self.assertEqual(set(), _parse_keep_choice("1 x", valid))
+        self.assertEqual(set(), _parse_keep_choice("1 5", valid))

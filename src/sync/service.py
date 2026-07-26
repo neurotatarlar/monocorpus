@@ -75,6 +75,7 @@ from sqlalchemy import select
 from metadata.fields import extract_isbn_values, parse_meta
 import os
 from collections import defaultdict
+import re
 import pymupdf
 import typer
 from rich.console import Console
@@ -101,7 +102,7 @@ def sync():
     config = read_config()
     s3client = create_session(config)
 
-    with YaDisk(config['yandex']['disk']['oauth_token'], proxy=config['proxy']) as yaclient: 
+    with YaDisk(config['yandex']['disk']['oauth_token']) as yaclient: 
         print("Requesting all upstream metadata urls") 
         upstream_metas = lookup_upstream_metadata(s3client, config)
         print("Requesting all md5s") 
@@ -285,13 +286,14 @@ def _dedup_by_isbn(plan, yaclient, config):
                 console.print(table)
                 res = typer.prompt(
                     f"Multiple documents with ISBN '{isbn}' found, choose which one to keep "
-                    "(or type 'all' to keep all docs for this ISBN)",
+                    "(one number, several numbers like '1 3', or type 'all' to keep all docs for this ISBN)",
                     prompt_suffix="> ",
                 )
                 if res.strip().lower() in {"all", "a"}:
                     return set(), True
-                if res.isdigit() and int(res) in _choices:
-                    return _docs - {_choices[int(res)]}, False
+                keep_indexes = _parse_keep_choice(res, set(_choices))
+                if keep_indexes:
+                    return _docs - {_choices[idx] for idx in keep_indexes}, False
                 else:
                     print(f"Invalid choice '{res}', skipping ISBN {isbn}")
                     return None, False
@@ -325,6 +327,22 @@ def _download_duplicate_docs(duplicated_docs_md5s, md5s_to_docs, yaclient, confi
                 f"public resource not found for {doc.ya_path} ({exc})[/yellow]"
             )
     return md5_to_local_path, unavailable_md5s
+
+
+def _parse_keep_choice(choice: str, valid_indexes: set[int]) -> set[int]:
+    """Parse one or more selected table indexes from an interactive ISBN prompt."""
+    raw_parts = [part for part in re.split(r"[\s,]+", choice.strip()) if part]
+    if not raw_parts:
+        return set()
+    indexes = set()
+    for part in raw_parts:
+        if not part.isdigit():
+            return set()
+        index = int(part)
+        if index not in valid_indexes:
+            return set()
+        indexes.add(index)
+    return indexes
 
 
 def _is_isbn_group_marked_keep_many(isbn_key: str, md5s: set[str], keep_many_map: dict[str, set[str]]) -> bool:

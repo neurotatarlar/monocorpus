@@ -44,6 +44,7 @@ class MetadataEvaluationTests(unittest.TestCase):
             config={},
             channel=_DummyChannel(),
             dry_run=True,
+            excerpt_chars=500,
         )
 
     def test_worker_excerpt_chars_is_int(self) -> None:
@@ -61,6 +62,7 @@ class MetadataEvaluationTests(unittest.TestCase):
             config={},
             channel=_DummyChannel(),
             dry_run=True,
+            excerpt_chars=500,
         )
 
         class FakeServerError(Exception):
@@ -99,6 +101,7 @@ class MetadataEvaluationTests(unittest.TestCase):
             config={},
             channel=_DummyChannel(),
             dry_run=True,
+            excerpt_chars=500,
         )
 
         class FakeServerError(Exception):
@@ -140,6 +143,7 @@ class MetadataEvaluationTests(unittest.TestCase):
             config={},
             channel=channel,
             dry_run=True,
+            excerpt_chars=500,
         )
 
         class FakeClientError(Exception):
@@ -181,6 +185,7 @@ class MetadataEvaluationTests(unittest.TestCase):
             config={},
             channel=channel,
             dry_run=True,
+            excerpt_chars=500,
         )
 
         class FakeClientError(Exception):

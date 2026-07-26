@@ -102,8 +102,8 @@ non_pdf_format_types = to_docx_mime_types | \
 
 def extract_content(cli_params):
     """Dispatch extraction for both non-PDF and PDF documents."""
-    # _process_non_pdf(cli_params)
-    _process_pdf(cli_params)
+    _process_non_pdf(cli_params)
+    # _process_pdf(cli_params)
     
  
 def _process_non_pdf(cli_params):
@@ -116,7 +116,7 @@ def _process_non_pdf(cli_params):
     )
     config = read_config()
     s3client = create_session(config)
-    with YaDisk(config['yandex']['disk']['oauth_token'], proxy=config['proxy']) as ya_client:
+    with YaDisk(config['yandex']['disk']['oauth_token']) as ya_client:
         with get_session() as session:
             docs = list(obtain_documents(cli_params, ya_client, predicate=predicate, session=session, entity_cls=entity_cls))
         if not docs:

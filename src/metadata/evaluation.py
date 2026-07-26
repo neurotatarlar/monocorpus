@@ -40,8 +40,10 @@ from .isbn_utils import canonicalize_isbn_values
 from .repository import count_docs_for_evaluation, fetch_docs_for_evaluation, mark_docs_as_non_applicable
 from .url_utils import normalize_url_list
 
+MODEL = "gemini-3.5-flash"
+# MODEL = "gemini-3-flash-preview"
+# MODEL = "gemini-2.5-flash"
 
-MODEL = "gemini-3-flash-preview"
 EVAL_METHOD = f"{MODEL}/v1"
 
 LEGAL_DOC_PATTERNS = [
