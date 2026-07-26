@@ -108,6 +108,21 @@ def register(app: typer.Typer) -> None:
 
     @app.command()
     def pps(
+        md5: Annotated[
+            Optional[str],
+            typer.Option(
+                "--md5",
+                callback=md5_validator,
+                help="Process only this document MD5.",
+            ),
+        ] = None,
+        md5_file: Annotated[
+            Optional[str],
+            typer.Option(
+                "--md5-file",
+                help="Path to a text file with one MD5 per line.",
+            ),
+        ] = None,
         force_download: Annotated[
             bool,
             typer.Option(
@@ -122,11 +137,61 @@ def register(app: typer.Typer) -> None:
                 help="Optional path to write the JSON report. Defaults to workdir logs.",
             ),
         ] = None,
+        fix_inline_footnotes: Annotated[
+            bool,
+            typer.Option(
+                "--fix-inline-footnotes",
+                help="Find conservative escaped inline-footnote repairs.",
+            ),
+        ] = False,
+        check_repeated_paragraphs: Annotated[
+            bool,
+            typer.Option(
+                "--check-repeated-paragraphs",
+                help="Include detailed repeated paragraph-block evidence.",
+            ),
+        ] = False,
+        apply: Annotated[
+            bool,
+            typer.Option(
+                "--apply",
+                help="Upload validated footnote repairs; otherwise run report-only.",
+            ),
+        ] = False,
+        max_updates: Annotated[
+            int,
+            typer.Option(
+                "--max-updates",
+                help="Maximum number of validated document archives to update.",
+            ),
+        ] = 100,
     ):
         """Postpostprocess extracted markdown archives and upload updates to S3."""
         from content.pps.service import run as run_pps
 
-        run_pps(force_download=force_download, report_path=report_path)
+        if md5 and md5_file:
+            raise typer.BadParameter("Use either --md5 or --md5-file, not both.")
+        if apply and not fix_inline_footnotes:
+            raise typer.BadParameter("--apply requires --fix-inline-footnotes.")
+        if max_updates <= 0:
+            raise typer.BadParameter("--max-updates must be greater than zero.")
+
+        md5s = None
+        if md5_file:
+            md5s = load_md5s_from_file(md5_file)
+            if not md5s:
+                raise typer.BadParameter(f"No MD5 values found in file: {md5_file}")
+
+        run_pps(
+            force_download=force_download,
+            report_path=report_path,
+            md5=md5.strip() if md5 else None,
+            md5s=md5s,
+            fix_inline_footnotes=fix_inline_footnotes,
+            check_repeated_paragraphs=check_repeated_paragraphs,
+            apply=apply,
+            max_updates=max_updates,
+        )
 
     @app.command()
     def dedup(

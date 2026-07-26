@@ -133,10 +133,65 @@ class CliAndHelperTests(unittest.TestCase):
         with patch("content.pps.service.run") as run_pps:
             result = runner.invoke(
                 app,
-                ["pps", "--force-download", "--report", "pps_report.json"],
+                [
+                    "pps",
+                    "--md5",
+                    "a" * 32,
+                    "--force-download",
+                    "--report",
+                    "pps_report.json",
+                    "--fix-inline-footnotes",
+                    "--check-repeated-paragraphs",
+                    "--apply",
+                    "--max-updates",
+                    "20",
+                ],
             )
         self.assertEqual(0, result.exit_code, result.output)
-        run_pps.assert_called_once_with(force_download=True, report_path="pps_report.json")
+        run_pps.assert_called_once_with(
+            force_download=True,
+            report_path="pps_report.json",
+            md5="a" * 32,
+            md5s=None,
+            fix_inline_footnotes=True,
+            check_repeated_paragraphs=True,
+            apply=True,
+            max_updates=20,
+        )
+
+    def test_cli_pps_md5_file_dispatches_report_only(self) -> None:
+        runner = CliRunner()
+        with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as f:
+            f.write("a" * 32 + "\n")
+            f.write("b" * 32 + "\n")
+            md5_file = f.name
+        self.addCleanup(lambda: os.path.exists(md5_file) and os.remove(md5_file))
+
+        with patch("content.pps.service.run") as run_pps:
+            result = runner.invoke(
+                app,
+                ["pps", "--md5-file", md5_file, "--fix-inline-footnotes"],
+            )
+
+        self.assertEqual(0, result.exit_code, result.output)
+        run_pps.assert_called_once_with(
+            force_download=False,
+            report_path=None,
+            md5=None,
+            md5s=["a" * 32, "b" * 32],
+            fix_inline_footnotes=True,
+            check_repeated_paragraphs=False,
+            apply=False,
+            max_updates=100,
+        )
+
+    def test_cli_pps_rejects_apply_without_fixer(self) -> None:
+        runner = CliRunner()
+
+        result = runner.invoke(app, ["pps", "--apply"])
+
+        self.assertNotEqual(0, result.exit_code)
+        self.assertIn("--apply requires --fix-inline-footnotes", result.output)
 
     def test_cli_extract_invalid_md5(self) -> None:
         runner = CliRunner()

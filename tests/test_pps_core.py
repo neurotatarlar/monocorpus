@@ -19,11 +19,13 @@ from content.pps.service import (  # noqa: E402
     _check_missing_footnotes,
     _check_repeated_paragraph_blocks,
     _ensure_local_zip,
+    _find_repeated_paragraph_blocks,
     _format_markdown,
     _normalize_multiple_titles,
     _parse_s3_location,
     _remove_duplicate_toc_markers,
     _remove_replacement_chars,
+    _validate_inline_footnote_repair,
     _write_report,
 )
 
@@ -74,6 +76,42 @@ class PpsCoreTests(unittest.TestCase):
         text = "small one\n\nsmall two\n\nsmall three\n\nsmall one\n\nsmall two\n\nsmall three\n"
         issues = _check_repeated_paragraph_blocks(text, min_paragraphs=3, min_chars=200)
         self.assertEqual({}, issues)
+
+    def test_repeated_paragraph_details_include_positions_and_classification(self) -> None:
+        p1 = "# " + "A" * 60
+        p2 = "B" * 60
+        p3 = "C" * 60
+        text = f"{p1}\n\n{p2}\n\n{p3}\n\n{p1}\n\n{p2}\n\n{p3}\n"
+
+        matches = _find_repeated_paragraph_blocks(text)
+
+        self.assertEqual(1, len(matches))
+        self.assertEqual(1, matches[0]["first_paragraph"])
+        self.assertEqual(4, matches[0]["repeated_paragraph"])
+        self.assertTrue(matches[0]["adjacent"])
+        self.assertTrue(matches[0]["contains_structural_markers"])
+        self.assertEqual(64, len(matches[0]["block_hash"]))
+
+    def test_validate_inline_footnote_repair_accepts_exact_safe_shape(self) -> None:
+        text = (
+            "төрки телләр-\\[^58\\]: Чыганак, 70 б.\n\n"
+            "дәгечәрәк дәвам итә.\n\n"
+            "Чыганак кабат искә алына[^58].\n"
+        )
+
+        result = _validate_inline_footnote_repair(text)
+
+        self.assertIsNotNone(result)
+        self.assertTrue(result["valid"], result["validation_errors"])
+        self.assertEqual(["58"], result["footnote_ids"])
+        self.assertIn("58", result["missing_before"])
+        self.assertNotIn("58", result["missing_after"])
+        self.assertIn("[^58]: Чыганак, 70 б.", result["new_content"])
+
+    def test_validate_inline_footnote_repair_ignores_unsafe_shape(self) -> None:
+        text = "төрки телләр-\\[^58\\]: Чыганак, 70 б.\n\nДәвам итә[^58].\n"
+
+        self.assertIsNone(_validate_inline_footnote_repair(text))
 
     def test_normalize_multiple_titles_prefers_tatar_and_ignores_fences(self) -> None:
         text = (
@@ -163,6 +201,8 @@ class PpsCoreTests(unittest.TestCase):
             self.assertIn("issues", empty_report)
             self.assertIn("failed", empty_report)
             self.assertIn("issue_docs", empty_report)
+            self.assertIn("repair_candidates", empty_report)
+            self.assertIn("repeated_blocks", empty_report)
             self.assertEqual({}, empty_report["issues"])
             self.assertEqual({}, empty_report["failed"])
             self.assertEqual({}, empty_report["issue_docs"])
