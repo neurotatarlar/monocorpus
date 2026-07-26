@@ -14,6 +14,7 @@ from huggingface_hub import hf_hub_download
 import pymupdf
 import os
 import math
+from content.postprocess_text import repair_inline_escaped_footnote_defs
 
 REPO_ID = 'hantian/yolo-doclaynet'
 MODEL_NAME = 'yolov10b'
@@ -39,6 +40,9 @@ def postprocess(context, config):
     # replace detected TOC with marker for mdformat-toc.
     # it signalizes mdformat-toc to create TOC based on headers in the document 
     postprocessed = re.sub(r'<table\s+class="toc">.*?</table>','<!-- mdformat-toc start --no-anchors -->', postprocessed, flags=re.DOTALL)
+
+    postprocessed, repaired_footnotes = repair_inline_escaped_footnote_defs(postprocessed)
+    context.inline_escaped_footnote_repairs = repaired_footnotes
     
     # exctract images
     postprocessed = _proccess_images(context, postprocessed, config)

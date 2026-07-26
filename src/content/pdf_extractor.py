@@ -96,6 +96,11 @@ class PdfExtractor:
                     self._upsert_document(_session, context)
                 
                 self.log(f"[bold green]Content extraction complete {context.doc.md5}({context.doc.ya_public_url})[/bold green]")
+                if context.inline_escaped_footnote_repairs:
+                    self.log(
+                        "Repaired inline escaped footnotes while postprocessing: "
+                        f"{context.doc.md5} repairs={context.inline_escaped_footnote_repairs}"
+                    )
             except Empty:
                 self.log("No tasks for processing, shutting down thread...")
                 return

@@ -19,6 +19,7 @@ class Context():
         self.remote_doc_url = None
         self.remote_content_url = None
         self.extraction_method = None
+        self.inline_escaped_footnote_repairs = 0
         # count of pages in the document, not in the book inside document
         self.doc_page_count = None
 
